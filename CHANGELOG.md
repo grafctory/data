@@ -10,6 +10,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.17.0](https://github.com/grafctory/data/compare/v0.16.1...HEAD)
 
+### Changed
+
+- **Breaking**: `@grafctory/data-url` `fetch()` now emits every response. An unsuccessful response is emitted as it
+  stands. A malformed URL or a failed exchange yields a synthetic response stating the requested address, the kind of
+  failure and its reason. Downstream stages can thus back off on a failing address or tell a missing resource from a
+  temporary failure. Layer `success()` from `@grafctory/http/success` as the last middleware to keep successful
+  responses only, as before
+- **Breaking**: `fetch()` middlewares now run ahead of the exchange log, so requests are logged as middlewares leave
+  them, and a middleware rejection other than a problem now fails the feed
+- **Breaking**: `@grafctory/data-url` requires `@grafctory/http` 0.7
+
 ## [0.16.1](https://github.com/grafctory/data/compare/v0.16.0...v0.16.1) - 2026-11-27
 
 ### Changed

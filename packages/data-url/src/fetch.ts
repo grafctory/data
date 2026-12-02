@@ -20,6 +20,7 @@ import { service } from "@grafctory/gear";
 import { createFetch, type Middleware } from "@grafctory/http";
 import { headers } from "@grafctory/http/headers";
 import { monitor } from "@grafctory/http/monitor";
+import { isProblem } from "@grafctory/http/success";
 import { transport } from "@grafctory/http/transport";
 import { log } from "@grafctory/tape";
 
@@ -83,9 +84,6 @@ const logger = log(import.meta.url);
  * Content coding is negotiated by the fetch client, which decodes response bodies before they reach the consumer. The
  * task states no `Accept-Encoding` field of its own.
  *
- * Every exchange is logged as it is performed, so a run leaves a trace of the resources it drew on and of the ones it
- * was denied. Requests are logged as stated, before `middlewares` can alter them.
- *
  * > [!NOTE]
  * >
  * > - **Incremental**: each response is emitted as soon as its head is received, so the feed produced runs dry when
@@ -96,11 +94,24 @@ const logger = log(import.meta.url);
  * > - **Stateless**: the task keeps no state across requests, so the outcome is unaffected by how the feed is split
  * >   across nested feeds or runs; any state carried across exchanges belongs to `middlewares` and the fetch client.
  *
+ * By default, every request yields a response. Downstream stages can thus back off on a failing address or tell a
+ * missing resource from a temporary failure. An unsuccessful response from the origin is emitted as it stands. A
+ * request that gets no response, because its URL is malformed or its exchange fails, is answered with a synthetic
+ * response instead. That response states the requested address as its `url`, the kind of failure as its `status`
+ * and the reason in its `Proxy-Status` field.
+ *
+ * Layering the {@link @grafctory/http!success.success success()} middleware restricts the feed to successful
+ * responses. The requests it rejects are dropped after being reported to the log, and the feed runs to completion
+ * over the requests that did succeed. Any rejection other than a {@link @grafctory/http!success.Problem problem}
+ * fails the feed.
+ *
+ * Every exchange is logged as it is performed, so a run leaves a trace of the resources it drew on and of the ones it
+ * was denied. Requests are logged as `middlewares` leave them.
+ *
  * > [!WARNING]
  * >
- * > A request stating a URL that is not absolute, or malformed in any other way, is dropped before it is sent, and a
- * > request whose exchange fails, with an unsuccessful status or with no response at all, is dropped once it is sent;
- * > every drop is reported to the log, leaving the feed to run to completion over the requests that did succeed.
+ * > State `success()` last among `middlewares`. It turns every error raised by the layers it wraps into a problem.
+ * > Problems are dropped from the feed, so the failure of a middleware stated after it never reaches the log.
  *
  * @param middlewares The middlewares to be layered over the fetch client, in request processing order
  *
@@ -108,9 +119,12 @@ const logger = log(import.meta.url);
  *
  * @throws {@link !Error Error} If no execution is running, as the fetch client is resolved when the task is created
  *
- * @throws {@link !Error Error} While the feed is consumed, whatever the source reports while producing requests
+ * @throws {@link !Error Error} While the feed is consumed, whatever the source reports while producing requests, and
+ *     whatever `middlewares` reject an exchange with, other than a problem
  *
  * @see {@link https://developer.mozilla.org/docs/Web/API/Window/fetch `fetch()`}
+ * @see {@link @grafctory/http!monitor.monitor monitor()} for the synthetic responses answering failed exchanges
+ * @see {@link https://www.rfc-editor.org/rfc/rfc9209 RFC 9209 - The Proxy-Status HTTP Response Header Field}
  *
  * @group Factories
  */
@@ -121,8 +135,8 @@ export function fetch(...middlewares: readonly Middleware[]): Task<string | URL 
 	return requests => items((async function* () {
 
 		const send = createFetch(
-			monitor(logger),
 			...middlewares,
+			monitor(logger),
 			headers({
 
 				"Accept": Accept,
@@ -134,9 +148,10 @@ export function fetch(...middlewares: readonly Middleware[]): Task<string | URL 
 
 		for await (const request of requests) {
 
-			const response = await send(request);
-
-			yield* response.ok ? [response] : []; // unsuccessful responses are reported by the monitor and skipped
+			yield* await send(request).then(response => [response], (error: unknown) => isProblem(error)
+				? [] // already logged by the monitor, as long as success() is the last middleware
+				: Promise.reject(error)
+			);
 
 		}
 

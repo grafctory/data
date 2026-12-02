@@ -19,8 +19,10 @@ import type { Feed } from "@grafctory/flow";
 import { items } from "@grafctory/flow/feeds";
 import { bind, executor } from "@grafctory/gear";
 import { createFetch, type Fetch, type Middleware } from "@grafctory/http";
+import { success } from "@grafctory/http/success";
+import { log } from "@grafctory/tape";
 import { setTimeout as delay } from "node:timers/promises";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fetch } from "./fetch.js";
 
 
@@ -82,12 +84,69 @@ function run<V>(stub: Fetch, task: () => AsyncIterable<V>): Promise<readonly V[]
 	return executor(bind(createFetch, () => stub))(() => collect(task()));
 }
 
+/**
+ * Runs `action`, capturing the entries logged meanwhile alongside its outcome.
+ *
+ * Entries are captured with their level and text, so that assertions can rest on the severity of an entry and on the
+ * address it names rather than on the wording the monitor phrases it with.
+ */
+async function logged<V>(action: () => Promise<V>): Promise<readonly [value: V, entries: readonly {
+
+	readonly level: string
+	readonly text: string
+
+}[]]> {
+
+	const entries: { readonly level: string, readonly text: string }[] = [];
+
+	log({
+		reset: true,
+		sinks: { // capturing an entry has no functional equivalent
+			capture: record => { entries.push({ level: record.level, text: record.message.map(String).join("") }); }
+		},
+		loggers: [{ category: [], sinks: ["capture"], lowestLevel: "trace" }]
+	});
+
+	try {
+
+		return [await action(), entries];
+
+	} finally {
+
+		log({ reset: true, sinks: {}, loggers: [] });
+
+	}
+
+}
+
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 describe("fetch", () => {
 
-	describe("streaming", () => {
+	describe("requests", () => {
+
+		it("accepts URL strings, URL objects and requests", async () => {
+
+			const { exchanges, stub } = transport(() => new Response("body"));
+
+			await run(stub, () => fetch()(requests(
+				"https://example.com/string",
+				new URL("https://example.com/url"),
+				new Request("https://example.com/request")
+			)));
+
+			expect(exchanges.map(({ url }) => url)).toEqual([
+				"https://example.com/string",
+				"https://example.com/url",
+				"https://example.com/request"
+			]);
+
+		});
+
+	});
+
+	describe("responses", () => {
 
 		it("emits the response of each request", async () => {
 
@@ -102,6 +161,16 @@ describe("fetch", () => {
 
 		});
 
+		it("emits a response with its body unread", async () => {
+
+			const { stub } = transport(() => new Response("body"));
+
+			const responses = await run(stub, () => fetch()(requests("https://example.com/")));
+
+			expect(responses[0]?.bodyUsed).toBe(false);
+
+		});
+
 		it("emits a response without a body", async () => {
 
 			const { stub } = transport(() => new Response(null, { status: 204 }));
@@ -112,15 +181,179 @@ describe("fetch", () => {
 
 		});
 
-		it("emits a response with its body unread", async () => {
+		it("emits a response stating an unsuccessful status as it stands", async () => {
+
+			const { stub } = transport(({ url }) => url.endsWith("/gone")
+				? new Response("missing", { status: 404 })
+				: new Response("body")
+			);
+
+			const responses = await run(stub, () => fetch()(requests(
+				"https://example.com/gone",
+				"https://example.com/here"
+			)));
+
+			expect(responses.map(({ status }) => status)).toEqual([404, 200]);
+			expect(await text(responses)).toBe("missingbody");
+
+		});
+
+		it("emits a synthetic response for an exchange failing without a response", async () => {
+
+			const { stub } = transport(() => { throw new Error("broken transport"); });
+
+			const responses = await run(stub, () => fetch()(requests("https://example.com/down")));
+
+			expect(responses.map(({ url, status }) => ({ url, status }))).toEqual([
+				{ url: "https://example.com/down", status: 502 }
+			]);
+
+			expect(responses[0]?.headers.get("Proxy-Status")).toMatch(/error=destination_unavailable/);
+
+		});
+
+		it("emits a synthetic response for a malformed URL without sending it", async () => {
+
+			const { exchanges, stub } = transport(() => new Response("body"));
+
+			const responses = await run(stub, () => fetch()(requests(
+				"malformed",
+				"https://example.com/"
+			)));
+
+			expect(exchanges.map(({ url }) => url)).toEqual(["https://example.com/"]);
+
+			expect(responses.map(({ status }) => status)).toEqual([400, 200]);
+			expect(responses[0]?.url).toBe("malformed");
+			expect(responses[0]?.headers.get("Proxy-Status")).toMatch(/error=http_request_error/);
+
+		});
+
+	});
+
+	describe("execution", () => {
+
+		it("routes exchanges through the bound fetch client", async () => {
+
+			const { exchanges, stub } = transport(() => new Response("body"));
+
+			await run(stub, () => fetch()(requests("https://example.com/")));
+
+			expect(exchanges).toHaveLength(1);
+
+		});
+
+		it("falls back on the standard fetch function if no client is bound", async () => {
+
+			const { exchanges, stub } = transport(() => new Response("body"));
+
+			vi.stubGlobal("fetch", stub);
+
+			try {
+
+				await executor()(() => collect(fetch()(requests("https://example.com/"))));
+
+			} finally {
+
+				vi.unstubAllGlobals();
+
+			}
+
+			expect(exchanges).toHaveLength(1);
+
+		});
+
+		it("fails if no execution is running", async () => {
+
+			expect(() => fetch()).toThrow(/missing executor/); // the client is resolved as the task is created
+
+		});
+
+	});
+
+	describe("header fields", () => {
+
+		it("sends desktop browser fields", async () => {
+
+			const { exchanges, stub } = transport(() => new Response("body"));
+
+			await run(stub, () => fetch()(requests("https://example.com/")));
+
+			expect(exchanges[0]?.headers.get("User-Agent")).toMatch(/^Mozilla\/5\.0 .* Chrome\/\d/);
+			expect(exchanges[0]?.headers.get("Accept")).toMatch(/^text\/html,/);
+
+		});
+
+		it("keeps the fields already stated by the request", async () => {
+
+			const { exchanges, stub } = transport(() => new Response("body"));
+
+			await run(stub, () => fetch()(requests(new Request("https://example.com/", {
+				headers: { "Accept": "text/csv", "User-Agent": "agent/1.0" }
+			}))));
+
+			expect(exchanges[0]?.headers.get("Accept")).toBe("text/csv");
+			expect(exchanges[0]?.headers.get("User-Agent")).toBe("agent/1.0");
+
+		});
+
+		it("keeps the fields stated by middlewares", async () => {
+
+			const { exchanges, stub } = transport(() => new Response("body"));
+
+			const accepting: Middleware = fetcher => (input, init) => {
+
+				const request = new Request(input, init);
+
+				request.headers.set("Accept", "application/json");
+
+				return fetcher(request);
+
+			};
+
+			await run(stub, () => fetch(accepting)(requests("https://example.com/")));
+
+			expect(exchanges[0]?.headers.get("Accept")).toBe("application/json");
+
+		});
+
+		it("leaves the content coding to the transport", async () => {
+
+			const { exchanges, stub } = transport(() => new Response("body"));
+
+			await run(stub, () => fetch()(requests("https://example.com/")));
+
+			// only the transport knows the codings it decodes: advertising others would leave a body compressed
+
+			expect(exchanges[0]?.headers.get("Accept-Encoding")).toBeNull();
+
+		});
+
+	});
+
+	describe("logging", () => {
+
+		it("logs each exchange as middlewares leave its request", async () => {
 
 			const { stub } = transport(() => new Response("body"));
 
-			const responses = await run(stub, () => fetch()(requests("https://example.com/")));
+			const redirecting: Middleware = fetcher => () => fetcher("https://example.com/redirected");
 
-			expect(responses[0]?.bodyUsed).toBe(false);
+			const [, entries] = await logged(() => run(stub, () => fetch(redirecting)(requests(
+				"https://example.com/one",
+				"https://example.com/two"
+			))));
+
+			const texts = entries.map(({ text }) => text);
+
+			expect(texts.filter(text => text.includes("https://example.com/redirected"))).toHaveLength(2);
+			expect(texts.filter(text => /https:\/\/example\.com\/(one|two)\b/.test(text))).toEqual([]);
 
 		});
+
+	});
+
+	describe("streaming", () => {
 
 		it("draws one response at a time", async () => {
 
@@ -143,16 +376,15 @@ describe("fetch", () => {
 
 		});
 
-		it("draws no further response when the consumer stops early", async () => {
+		it("reads an endless source only as long as the feed is consumed", async () => {
 
 			const { exchanges, stub } = transport(() => new Response("body"));
 
+			const endless = items((async function* () { while ( true ) { yield "https://example.com/"; } })());
+
 			await executor(bind(createFetch, () => stub))(async () => {
 
-				const responses = fetch()(requests(
-					"https://example.com/one",
-					"https://example.com/two"
-				))[Symbol.asyncIterator]();
+				const responses = fetch()(endless)[Symbol.asyncIterator]();
 
 				await responses.next();
 				await responses.return?.(); // as a downstream take() would, once satisfied
@@ -162,28 +394,6 @@ describe("fetch", () => {
 			await delay(10); // teardown propagates upstream asynchronously
 
 			expect(exchanges).toHaveLength(1);
-
-		});
-
-	});
-
-	describe("requests", () => {
-
-		it("accepts URL strings, URL objects and requests", async () => {
-
-			const { exchanges, stub } = transport(() => new Response("body"));
-
-			await run(stub, () => fetch()(requests(
-				"https://example.com/string",
-				new URL("https://example.com/url"),
-				new Request("https://example.com/request")
-			)));
-
-			expect(exchanges.map(({ url }) => url)).toEqual([
-				"https://example.com/string",
-				"https://example.com/url",
-				"https://example.com/request"
-			]);
 
 		});
 
@@ -201,59 +411,6 @@ describe("fetch", () => {
 			});
 
 			expect(exchanges).toHaveLength(2);
-
-		});
-
-		it("skips a request stating a malformed URL", async () => {
-
-			const { exchanges, stub } = transport(() => new Response("body"));
-
-			const responses = await run(stub, () => fetch()(requests(
-				"malformed",
-				"https://example.com/"
-			)));
-
-			expect(exchanges.map(({ url }) => url)).toEqual(["https://example.com/"]);
-			expect(responses.map(({ status }) => status)).toEqual([200]);
-
-		});
-
-	});
-
-	describe("header fields", () => {
-
-		it("sends desktop browser fields", async () => {
-
-			const { exchanges, stub } = transport(() => new Response("body"));
-
-			await run(stub, () => fetch()(requests("https://example.com/")));
-
-			expect(exchanges[0]?.headers.get("User-Agent")).toMatch(/^Mozilla\/5\.0 .* Chrome\/\d/);
-			expect(exchanges[0]?.headers.get("Accept")).toMatch(/^text\/html,/);
-
-		});
-
-		it("leaves the content coding to the transport", async () => {
-
-			const { exchanges, stub } = transport(() => new Response("body"));
-
-			await run(stub, () => fetch()(requests("https://example.com/")));
-
-			// only the transport knows the codings it decodes: advertising others would leave a body compressed
-
-			expect(exchanges[0]?.headers.get("Accept-Encoding")).toBeNull();
-
-		});
-
-		it("keeps a field already stated by the request", async () => {
-
-			const { exchanges, stub } = transport(() => new Response("body"));
-
-			await run(stub, () => fetch()(requests(
-				new Request("https://example.com/", { headers: { "Accept": "text/csv" } })
-			)));
-
-			expect(exchanges[0]?.headers.get("Accept")).toBe("text/csv");
 
 		});
 
@@ -280,26 +437,6 @@ describe("fetch", () => {
 		}
 
 
-		it("keeps a field stated by a middleware", async () => {
-
-			const { exchanges, stub } = transport(() => new Response("body"));
-
-			const accepting: Middleware = fetcher => (input, init) => {
-
-				const request = new Request(input, init);
-
-				request.headers.set("Accept", "application/json");
-
-				return fetcher(request);
-
-			};
-
-			await run(stub, () => fetch(accepting)(requests("https://example.com/")));
-
-			expect(exchanges[0]?.headers.get("Accept")).toBe("application/json");
-
-		});
-
 		it("layers middlewares in request processing order", async () => {
 
 			const { exchanges, stub } = transport(() => new Response("body"));
@@ -310,64 +447,59 @@ describe("fetch", () => {
 
 		});
 
-	});
+		it("skips the requests rejected by the success middleware after logging them", async () => {
 
-	describe("responses", () => {
-
-		it("skips responses stating an unsuccessful status", async () => {
-
-			const { stub } = transport(({ url }) => url.endsWith("/gone")
-				? new Response(null, { status: 404 })
-				: new Response("body")
+			const { exchanges, stub } = transport(({ url }) => url.endsWith("/gone") ? new Response(null, { status: 404 })
+				: url.endsWith("/down") ? Promise.reject(new Error("broken transport"))
+					: new Response("body")
 			);
 
-			const responses = await run(stub, () => fetch()(requests(
+			const [responses, entries] = await logged(() => run(stub, () => fetch(success())(requests(
+				"malformed",
 				"https://example.com/gone",
+				"https://example.com/down",
 				"https://example.com/here"
-			)));
+			))));
 
+			expect(exchanges).toHaveLength(3);
 			expect(responses.map(({ status }) => status)).toEqual([200]);
+
+			const warnings = entries.filter(({ level }) => level === "warning").map(({ text }) => text);
+
+			expect(warnings).toEqual([
+				expect.stringContaining("malformed"),
+				expect.stringContaining("https://example.com/gone"),
+				expect.stringContaining("https://example.com/down")
+			]);
 
 		});
 
 	});
 
-	describe("execution", () => {
+	describe("failures", () => {
 
-		it("routes exchanges through the bound fetch client", async () => {
+		it("propagates an error reported by the source", async () => {
 
-			const { exchanges, stub } = transport(() => new Response("body"));
+			const { stub } = transport(() => new Response("body"));
 
-			await run(stub, () => fetch()(requests("https://example.com/")));
+			const failing = items((async function* () {
+				yield "https://example.com/";
+				throw new Error("broken source");
+			})());
 
-			expect(exchanges).toHaveLength(1);
-
-		});
-
-		it("skips exchanges failing without a response", async () => {
-
-			const { stub } = transport(({ url }) => {
-
-				if ( url.endsWith("/down") ) {
-					throw new Error("broken transport");
-				} else {
-					return new Response("body");
-				}
-
-			});
-
-			const responses = await run(stub, () => fetch()(requests(
-				"https://example.com/down",
-				"https://example.com/here"
-			)));
-
-			expect(responses.map(({ status }) => status)).toEqual([200]);
+			await expect(run(stub, () => fetch()(failing))).rejects.toThrow("broken source");
 
 		});
 
-		it("fails if no execution is running", async () => {
+		it("propagates a middleware rejection other than a problem", async () => {
 
-			expect(() => fetch()).toThrow(/missing executor/); // the client is resolved as the task is created
+			const { stub } = transport(() => new Response("body"));
+
+			const broken: Middleware = () => () => Promise.reject(new Error("broken middleware"));
+
+			await expect(run(stub, () => fetch(broken)(requests("https://example.com/")))).rejects.toThrow(
+				"broken middleware"
+			);
 
 		});
 
