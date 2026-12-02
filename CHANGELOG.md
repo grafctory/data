@@ -8,7 +8,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 > [!NOTE]
 > Packages published under the `@grafctory` scope from version 0.14.1; earlier versions were published under `@metreeca`.
 
-## [Unreleased](https://github.com/grafctory/data/compare/v0.16.1...HEAD)
+## [0.17.0](https://github.com/grafctory/data/compare/v0.16.1...HEAD)
 
 ## [0.16.1](https://github.com/grafctory/data/compare/v0.16.0...v0.16.1) - 2026-11-27
 
