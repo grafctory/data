@@ -8,19 +8,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 > [!NOTE]
 > Packages published under the `@grafctory` scope from version 0.14.1; earlier versions were published under `@metreeca`.
 
-## [0.17.0](https://github.com/grafctory/data/compare/v0.16.1...HEAD)
+## [Unreleased](https://github.com/grafctory/data/compare/v0.17.0...HEAD)
+
+## [0.17.0](https://github.com/grafctory/data/compare/v0.16.1...v0.17.0) - 2026-12-02
 
 ### Changed
 
 - **Breaking**: `@grafctory/data-url` `fetch()` now emits every response. An unsuccessful response is emitted as it
   stands. A malformed URL or a failed exchange yields a synthetic response stating the requested address, the kind of
   failure and its reason. Downstream stages can thus back off on a failing address or tell a missing resource from a
-  temporary failure. Layer `success()` from `@grafctory/http/success` anywhere among the middlewares to keep
-  successful responses only, as before
-- **Breaking**: `fetch()` middlewares now run ahead of the exchange log, so requests are logged as middlewares leave
-  them, and any middleware rejection, problems included, now fails the feed, except the one `success()` raises for an
-  unsuccessful response
-- **Breaking**: `@grafctory/data-url` requires `@grafctory/http` 0.7
+  temporary failure. Requests are logged as the middlewares leave them. Any middleware rejection fails the feed,
+  problems included, except the one `success()` raises for an unsuccessful response. Layer `success()` from
+  `@grafctory/http/success` anywhere among the middlewares to keep successful responses only, as before
+- **Breaking**: `@grafctory/data-url` upgrades `@grafctory/http` to `^0.7.0`; projects using it raise their own
+  `@grafctory/http` range to the same line, so that a single copy is shared
 
 ## [0.16.1](https://github.com/grafctory/data/compare/v0.16.0...v0.16.1) - 2026-11-27
 
