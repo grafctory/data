@@ -474,6 +474,39 @@ describe("fetch", () => {
 
 		});
 
+		it("skips the requests rejected by the success middleware wherever it is stated", async () => {
+
+			const { stub } = transport(({ url }) => url.endsWith("/gone") ? new Response(null, { status: 404 })
+				: new Response("body")
+			);
+
+			const responses = await run(stub, () => fetch(success(), tagging("inner"))(requests(
+				"https://example.com/gone",
+				"https://example.com/here"
+			)));
+
+			expect(responses.map(({ status }) => status)).toEqual([200]);
+
+		});
+
+		it("skips the requests whose unsuccessful response a middleware answers on its own", async () => {
+
+			const { exchanges, stub } = transport(() => new Response("body"));
+
+			const answering: Middleware = fetcher => (input, init) => new Request(input, init).url.endsWith("/cached")
+				? Promise.resolve(new Response(null, { status: 404 }))
+				: fetcher(input, init);
+
+			const responses = await run(stub, () => fetch(success(), answering)(requests(
+				"https://example.com/cached",
+				"https://example.com/here"
+			)));
+
+			expect(exchanges).toHaveLength(1);
+			expect(responses.map(({ status }) => status)).toEqual([200]);
+
+		});
+
 	});
 
 	describe("failures", () => {
@@ -500,6 +533,49 @@ describe("fetch", () => {
 			await expect(run(stub, () => fetch(broken)(requests("https://example.com/")))).rejects.toThrow(
 				"broken middleware"
 			);
+
+		});
+
+		it("propagates a middleware failure turned into a problem by the success middleware", async () => {
+
+			const { stub } = transport(() => new Response("body"));
+
+			const broken: Middleware = () => () => Promise.reject(new Error("broken middleware"));
+
+			await expect(run(stub, () => fetch(success(), broken)(requests("https://example.com/")))).rejects.toMatchObject({
+				detail: expect.stringContaining("broken middleware")
+			});
+
+		});
+
+		it("propagates a problem raised by a middleware outside the success middleware", async () => {
+
+			const { exchanges, stub } = transport(() => new Response("body"));
+
+			const denied = { status: 403, detail: "denied" };
+			const denying: Middleware = () => () => Promise.reject(denied);
+
+			await expect(run(stub, () => fetch(denying, success())(requests("https://example.com/")))).rejects.toBe(
+				denied
+			);
+
+			expect(exchanges).toHaveLength(0);
+
+		});
+
+		it("propagates a problem raised by a middleware for an unsuccessful response", async () => {
+
+			const { stub } = transport(() => new Response(null, { status: 404 }));
+
+			const refusing: Middleware = fetcher => (input, init) => fetcher(input, init).then(response => response.ok
+				? response
+				: Promise.reject({ status: response.status, detail: "refused" })
+			);
+
+			await expect(run(stub, () => fetch(success(), refusing)(requests("https://example.com/")))).rejects.toMatchObject({
+				status: 404,
+				detail: "refused"
+			});
 
 		});
 

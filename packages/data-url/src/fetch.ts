@@ -20,7 +20,7 @@ import { service } from "@grafctory/gear";
 import { createFetch, type Middleware } from "@grafctory/http";
 import { headers } from "@grafctory/http/headers";
 import { monitor } from "@grafctory/http/monitor";
-import { isProblem } from "@grafctory/http/success";
+import { isRejection } from "@grafctory/http/success";
 import { transport } from "@grafctory/http/transport";
 import { log } from "@grafctory/tape";
 
@@ -101,17 +101,13 @@ const logger = log(import.meta.url);
  * and the reason in its `Proxy-Status` field.
  *
  * Layering the {@link @grafctory/http!success.success success()} middleware restricts the feed to successful
- * responses. The requests it rejects are dropped after being reported to the log, and the feed runs to completion
- * over the requests that did succeed. Any rejection other than a {@link @grafctory/http!success.Problem problem}
- * fails the feed.
+ * responses, wherever it is stated among `middlewares`. The requests it rejects for an unsuccessful response are
+ * dropped, and the feed runs to completion over the requests that did succeed. Any other rejection fails the feed,
+ * {@link @grafctory/http!success.Problem problems} raised by other middlewares included.
  *
  * Every exchange is logged as it is performed, so a run leaves a trace of the resources it drew on and of the ones it
- * was denied. Requests are logged as `middlewares` leave them.
- *
- * > [!WARNING]
- * >
- * > State `success()` last among `middlewares`. It turns every error raised by the layers it wraps into a problem.
- * > Problems are dropped from the feed, so the failure of a middleware stated after it never reaches the log.
+ * was denied. Requests are logged as `middlewares` leave them. If a middleware answers a request without sending it,
+ * logging that answer is up to the middleware.
  *
  * @param middlewares The middlewares to be layered over the fetch client, in request processing order
  *
@@ -120,7 +116,8 @@ const logger = log(import.meta.url);
  * @throws {@link !Error Error} If no execution is running, as the fetch client is resolved when the task is created
  *
  * @throws {@link !Error Error} While the feed is consumed, whatever the source reports while producing requests, and
- *     whatever `middlewares` reject an exchange with, other than a problem
+ *     whatever `middlewares` reject an exchange with, other than the problem `success()` raises for an unsuccessful
+ *     response
  *
  * @see {@link https://developer.mozilla.org/docs/Web/API/Window/fetch `fetch()`}
  * @see {@link @grafctory/http!monitor.monitor monitor()} for the synthetic responses answering failed exchanges
@@ -130,7 +127,7 @@ const logger = log(import.meta.url);
  */
 export function fetch(...middlewares: readonly Middleware[]): Task<string | URL | Request, Response> {
 
-	const fetch = service(createFetch);
+	const client = service(createFetch);
 
 	return requests => items((async function* () {
 
@@ -143,13 +140,13 @@ export function fetch(...middlewares: readonly Middleware[]): Task<string | URL 
 				"User-Agent": UserAgent
 
 			}),
-			transport(fetch)
+			transport(client)
 		);
 
 		for await (const request of requests) {
 
-			yield* await send(request).then(response => [response], (error: unknown) => isProblem(error)
-				? [] // already logged by the monitor, as long as success() is the last middleware
+			yield* await send(request).then(response => [response], (error: unknown) => isRejection(error)
+				? []
 				: Promise.reject(error)
 			);
 
