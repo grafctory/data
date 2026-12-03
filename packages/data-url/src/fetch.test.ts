@@ -19,7 +19,7 @@ import type { Feed } from "@grafctory/flow";
 import { items } from "@grafctory/flow/feeds";
 import { bind, executor } from "@grafctory/gear";
 import { createFetch, type Fetch, type Middleware } from "@grafctory/http";
-import { success } from "@grafctory/http/success";
+import { reject } from "@grafctory/http/reject";
 import { log } from "@grafctory/tape";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
@@ -82,41 +82,6 @@ function transport(handler: (request: Request) => Awaitable<Response>) {
  */
 function run<V>(stub: Fetch, task: () => AsyncIterable<V>): Promise<readonly V[]> {
 	return executor(bind(createFetch, () => stub))(() => collect(task()));
-}
-
-/**
- * Runs `action`, capturing the entries logged meanwhile alongside its outcome.
- *
- * Entries are captured with their level and text, so that assertions can rest on the severity of an entry and on the
- * address it names rather than on the wording the monitor phrases it with.
- */
-async function logged<V>(action: () => Promise<V>): Promise<readonly [value: V, entries: readonly {
-
-	readonly level: string
-	readonly text: string
-
-}[]]> {
-
-	const entries: { readonly level: string, readonly text: string }[] = [];
-
-	log({
-		reset: true,
-		sinks: { // capturing an entry has no functional equivalent
-			capture: record => { entries.push({ level: record.level, text: record.message.map(String).join("") }); }
-		},
-		loggers: [{ category: [], sinks: ["capture"], lowestLevel: "trace" }]
-	});
-
-	try {
-
-		return [await action(), entries];
-
-	} finally {
-
-		log({ reset: true, sinks: {}, loggers: [] });
-
-	}
-
 }
 
 
@@ -331,28 +296,6 @@ describe("fetch", () => {
 
 	});
 
-	describe("logging", () => {
-
-		it("logs each exchange as middlewares leave its request", async () => {
-
-			const { stub } = transport(() => new Response("body"));
-
-			const redirecting: Middleware = fetcher => () => fetcher("https://example.com/redirected");
-
-			const [, entries] = await logged(() => run(stub, () => fetch(redirecting)(requests(
-				"https://example.com/one",
-				"https://example.com/two"
-			))));
-
-			const texts = entries.map(({ text }) => text);
-
-			expect(texts.filter(text => text.includes("https://example.com/redirected"))).toHaveLength(2);
-			expect(texts.filter(text => /https:\/\/example\.com\/(one|two)\b/.test(text))).toEqual([]);
-
-		});
-
-	});
-
 	describe("streaming", () => {
 
 		it("draws one response at a time", async () => {
@@ -447,40 +390,55 @@ describe("fetch", () => {
 
 		});
 
-		it("skips the requests rejected by the success middleware after logging them", async () => {
+		it("relays failed exchanges to middlewares as responses", async () => {
+
+			const { stub } = transport(() => { throw new Error("broken transport"); });
+
+			const statuses: number[] = [];
+
+			const recording: Middleware = fetcher => (input, init) => fetcher(input, init).then(response => {
+
+				statuses.push(response.status); // recording a status has no functional equivalent
+
+				return response;
+
+			});
+
+			await run(stub, () => fetch(recording)(requests(
+				"malformed",
+				"https://example.com/down"
+			)));
+
+			expect(statuses).toEqual([400, 502]);
+
+		});
+
+		it("drops the requests rejected by the reject middleware", async () => {
 
 			const { exchanges, stub } = transport(({ url }) => url.endsWith("/gone") ? new Response(null, { status: 404 })
 				: url.endsWith("/down") ? Promise.reject(new Error("broken transport"))
 					: new Response("body")
 			);
 
-			const [responses, entries] = await logged(() => run(stub, () => fetch(success())(requests(
+			const responses = await run(stub, () => fetch(reject())(requests(
 				"malformed",
 				"https://example.com/gone",
 				"https://example.com/down",
 				"https://example.com/here"
-			))));
+			)));
 
 			expect(exchanges).toHaveLength(3);
 			expect(responses.map(({ status }) => status)).toEqual([200]);
 
-			const warnings = entries.filter(({ level }) => level === "warning").map(({ text }) => text);
-
-			expect(warnings).toEqual([
-				expect.stringContaining("malformed"),
-				expect.stringContaining("https://example.com/gone"),
-				expect.stringContaining("https://example.com/down")
-			]);
-
 		});
 
-		it("skips the requests rejected by the success middleware wherever it is stated", async () => {
+		it("drops the requests rejected by a reject middleware stated after others", async () => {
 
 			const { stub } = transport(({ url }) => url.endsWith("/gone") ? new Response(null, { status: 404 })
 				: new Response("body")
 			);
 
-			const responses = await run(stub, () => fetch(success(), tagging("inner"))(requests(
+			const responses = await run(stub, () => fetch(tagging("outer"), reject())(requests(
 				"https://example.com/gone",
 				"https://example.com/here"
 			)));
@@ -489,7 +447,7 @@ describe("fetch", () => {
 
 		});
 
-		it("skips the requests whose unsuccessful response a middleware answers on its own", async () => {
+		it("drops the requests whose unsuccessful response a middleware answers on its own", async () => {
 
 			const { exchanges, stub } = transport(() => new Response("body"));
 
@@ -497,7 +455,7 @@ describe("fetch", () => {
 				? Promise.resolve(new Response(null, { status: 404 }))
 				: fetcher(input, init);
 
-			const responses = await run(stub, () => fetch(success(), answering)(requests(
+			const responses = await run(stub, () => fetch(reject(), answering)(requests(
 				"https://example.com/cached",
 				"https://example.com/here"
 			)));
@@ -510,6 +468,9 @@ describe("fetch", () => {
 	});
 
 	describe("failures", () => {
+
+		const broken: Middleware = () => () => Promise.reject(new Error("broken middleware"));
+
 
 		it("propagates an error reported by the source", async () => {
 
@@ -524,58 +485,137 @@ describe("fetch", () => {
 
 		});
 
-		it("propagates a middleware rejection other than a problem", async () => {
+		it("drops the requests a middleware rejects with a problem", async () => {
+
+			const { exchanges, stub } = transport(() => new Response("body"));
+
+			const denying: Middleware = fetcher => (input, init) => new Request(input, init).url.endsWith("/denied")
+				? Promise.reject({ status: 403, detail: "denied" })
+				: fetcher(input, init);
+
+			const responses = await run(stub, () => fetch(denying)(requests(
+				"https://example.com/denied",
+				"https://example.com/here"
+			)));
+
+			expect(exchanges).toHaveLength(1);
+			expect(responses.map(({ status }) => status)).toEqual([200]);
+
+		});
+
+		it.each<[string, readonly Middleware[]]>([
+			["alone", [broken]],
+			["before the reject middleware", [broken, reject()]],
+			["after the reject middleware", [reject(), broken]]
+		])("propagates an error thrown by a middleware stated %s", async (_, middlewares) => {
 
 			const { stub } = transport(() => new Response("body"));
 
-			const broken: Middleware = () => () => Promise.reject(new Error("broken middleware"));
-
-			await expect(run(stub, () => fetch(broken)(requests("https://example.com/")))).rejects.toThrow(
+			await expect(run(stub, () => fetch(...middlewares)(requests("https://example.com/")))).rejects.toThrow(
 				"broken middleware"
 			);
 
 		});
 
-		it("propagates a middleware failure turned into a problem by the success middleware", async () => {
+	});
+
+	describe("logging", () => {
+
+		/**
+		 * Runs `action`, capturing the entries logged meanwhile alongside its outcome.
+		 *
+		 * Entries are captured with their level and text, so that assertions can rest on the severity of an entry and on
+		 * the address it names rather than on the wording the monitor phrases it with.
+		 */
+		async function logged<V>(action: () => Promise<V>): Promise<readonly [value: V, entries: readonly {
+
+			readonly level: string
+			readonly text: string
+
+		}[]]> {
+
+			const entries: { readonly level: string, readonly text: string }[] = [];
+
+			log({
+				reset: true,
+				sinks: { // capturing an entry has no functional equivalent
+					capture: record => { entries.push({ level: record.level, text: record.message.map(String).join("") }); }
+				},
+				loggers: [{ category: [], sinks: ["capture"], lowestLevel: "trace" }]
+			});
+
+			try {
+
+				return [await action(), entries];
+
+			} finally {
+
+				log({ reset: true, sinks: {}, loggers: [] });
+
+			}
+
+		}
+
+
+		it("logs each exchange as middlewares leave its request", async () => {
 
 			const { stub } = transport(() => new Response("body"));
 
-			const broken: Middleware = () => () => Promise.reject(new Error("broken middleware"));
+			const redirecting: Middleware = fetcher => () => fetcher("https://example.com/redirected");
 
-			await expect(run(stub, () => fetch(success(), broken)(requests("https://example.com/")))).rejects.toMatchObject({
-				detail: expect.stringContaining("broken middleware")
-			});
+			const [, entries] = await logged(() => run(stub, () => fetch(redirecting)(requests(
+				"https://example.com/one",
+				"https://example.com/two"
+			))));
 
-		});
+			const texts = entries.map(({ text }) => text);
 
-		it("propagates a problem raised by a middleware outside the success middleware", async () => {
-
-			const { exchanges, stub } = transport(() => new Response("body"));
-
-			const denied = { status: 403, detail: "denied" };
-			const denying: Middleware = () => () => Promise.reject(denied);
-
-			await expect(run(stub, () => fetch(denying, success())(requests("https://example.com/")))).rejects.toBe(
-				denied
-			);
-
-			expect(exchanges).toHaveLength(0);
+			expect(texts.filter(text => text.includes("https://example.com/redirected"))).toHaveLength(2);
+			expect(texts.filter(text => /https:\/\/example\.com\/(one|two)\b/.test(text))).toEqual([]);
 
 		});
 
-		it("propagates a problem raised by a middleware for an unsuccessful response", async () => {
+		it("logs a failed exchange as the response answering it, even if the feed drops it", async () => {
 
-			const { stub } = transport(() => new Response(null, { status: 404 }));
-
-			const refusing: Middleware = fetcher => (input, init) => fetcher(input, init).then(response => response.ok
-				? response
-				: Promise.reject({ status: response.status, detail: "refused" })
+			const { stub } = transport(({ url }) => url.endsWith("/gone") ? new Response(null, { status: 404 })
+				: url.endsWith("/down") ? Promise.reject(new Error("broken transport"))
+					: new Response("body")
 			);
 
-			await expect(run(stub, () => fetch(success(), refusing)(requests("https://example.com/")))).rejects.toMatchObject({
-				status: 404,
-				detail: "refused"
-			});
+			const [, entries] = await logged(() => run(stub, () => fetch(reject())(requests(
+				"malformed",
+				"https://example.com/gone",
+				"https://example.com/down",
+				"https://example.com/here"
+			))));
+
+			const warnings = entries.filter(({ level }) => level === "warning").map(({ text }) => text);
+
+			expect(warnings).toEqual([
+				expect.stringContaining("malformed"),
+				expect.stringContaining("https://example.com/gone"),
+				expect.stringContaining("https://example.com/down")
+			]);
+
+		});
+
+		it("leaves the logging of a request answered without sending it to the middleware", async () => {
+
+			const { stub } = transport(() => new Response("body"));
+
+			const answering: Middleware = fetcher => (input, init) => new Request(input, init).url.endsWith("/cached")
+				? Promise.resolve(new Response("cached"))
+				: fetcher(input, init);
+
+			const [, entries] = await logged(() => run(stub, () => fetch(answering)(requests(
+				"https://example.com/cached",
+				"https://example.com/here"
+			))));
+
+			const texts = entries.map(({ text }) => text);
+
+			expect(texts.filter(text => text.includes("https://example.com/cached"))).toEqual([]);
+			expect(texts.filter(text => text.includes("https://example.com/here"))).not.toEqual([]);
 
 		});
 

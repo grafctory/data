@@ -154,7 +154,7 @@ export function crawl(
  * await pipe(
  *   (items(["https://example.com/products/"]))
  *   (crawl(
- *     fork(4, urls => urls(fetch(success()))(html())(xpath())), // the index pages, four retrievals at a time
+ *     fork(4, urls => urls(fetch(reject()))(html())(xpath())), // the index pages, four retrievals at a time
  *     page => page("//nav//a/@href").map(link), // the index pages it paginates to
  *     page => page("//article//a/@href").map(link) // the item links it lists
  *   ))

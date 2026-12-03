@@ -20,7 +20,8 @@ import { service } from "@grafctory/gear";
 import { createFetch, type Middleware } from "@grafctory/http";
 import { headers } from "@grafctory/http/headers";
 import { monitor } from "@grafctory/http/monitor";
-import { isRejection } from "@grafctory/http/success";
+import { isProblem } from "@grafctory/http/reject";
+import { resolve } from "@grafctory/http/resolve";
 import { transport } from "@grafctory/http/transport";
 import { log } from "@grafctory/tape";
 
@@ -69,20 +70,20 @@ const logger = log(import.meta.url);
  * A request is given as the standard `fetch()` function accepts it, that is as a URL string, a
  * {@link https://developer.mozilla.org/docs/Web/API/URL URL} object or a
  * {@link https://developer.mozilla.org/docs/Web/API/Request Request} object. A response is emitted as soon as its head
- * is received, with the body left unread for the consumer to draw or discard; a response carrying no body is emitted
- * all the same.
+ * is received, with the body left unread for the consumer to draw or discard. A response carrying no body, such as one
+ * answering a `HEAD` request or stating a `204` status, is emitted all the same.
  *
  * Exchanges are routed through the fetch client of the {@link @grafctory/gear!index.executor execution} enclosing the
  * call to this factory, so the transport is chosen by the job rather than by the task. Binding {@link createFetch}
  * routes every exchange through a throttled, cached or stubbed client without altering the task. An execution with no
- * binding falls back on the standard `fetch` function.
+ * such binding falls back on the standard `fetch` function provided by the platform.
  *
  * Exchanges are sent with desktop browser `User-Agent` and `Accept` fields. Sites that serve unattended clients
  * differently, or refuse them altogether, are thus scraped as a browser would be. A request that already states one of
- * these fields keeps its own value, as do the values stated by `middlewares`.
+ * these fields keeps its own value, and so do the values stated by `middlewares`.
  *
- * Content coding is negotiated by the fetch client, which decodes response bodies before they reach the consumer. The
- * task states no `Accept-Encoding` field of its own.
+ * The task states no `Accept-Encoding` field of its own, leaving content coding to the fetch client. That client
+ * negotiates the coding and decodes response bodies before they reach the consumer, so bodies are always read decoded.
  *
  * > [!NOTE]
  * >
@@ -98,16 +99,23 @@ const logger = log(import.meta.url);
  * missing resource from a temporary failure. An unsuccessful response from the origin is emitted as it stands. A
  * request that gets no response, because its URL is malformed or its exchange fails, is answered with a synthetic
  * response instead. That response states the requested address as its `url`, the kind of failure as its `status`
- * and the reason in its `Proxy-Status` field.
+ * and the reason in its `Proxy-Status` field. Its `application/problem+json` body describes the failure as well.
  *
- * Layering the {@link @grafctory/http!success.success success()} middleware restricts the feed to successful
- * responses, wherever it is stated among `middlewares`. The requests it rejects for an unsuccessful response are
- * dropped, and the feed runs to completion over the requests that did succeed. Any other rejection fails the feed,
- * {@link @grafctory/http!success.Problem problems} raised by other middlewares included.
+ * Failed exchanges reach `middlewares` as these responses too, never as rejections. A
+ * {@link @grafctory/http!throttle.throttle throttle()} middleware stated among them thus retries transient failures,
+ * such as timeouts and refused connections, without stating any further middleware.
+ *
+ * Stating the {@link @grafctory/http!reject.reject reject()} middleware first restricts the feed to successful
+ * responses. It turns every unsuccessful response into a {@link @grafctory/http!reject.Problem problem}, synthetic
+ * responses included. The feed drops each request answered by a problem and runs to completion over the others.
+ *
+ * Whatever the middlewares, the feed drops every request rejected with a problem and fails on any other rejection. A
+ * transport failure thus never stops a run. An error thrown by a faulty middleware does stop it, wherever that
+ * middleware is stated, so that a bug in the code of a pipe never goes unnoticed.
  *
  * Every exchange is logged as it is performed, so a run leaves a trace of the resources it drew on and of the ones it
- * was denied. Requests are logged as `middlewares` leave them. If a middleware answers a request without sending it,
- * logging that answer is up to the middleware.
+ * was denied. Requests are logged as `middlewares` leave them. A failed exchange is logged as the response answering
+ * it. If a middleware answers a request without sending it, logging that answer is up to the middleware.
  *
  * @param middlewares The middlewares to be layered over the fetch client, in request processing order
  *
@@ -115,12 +123,11 @@ const logger = log(import.meta.url);
  *
  * @throws {@link !Error Error} If no execution is running, as the fetch client is resolved when the task is created
  *
- * @throws {@link !Error Error} While the feed is consumed, whatever the source reports while producing requests, and
- *     whatever `middlewares` reject an exchange with, other than the problem `success()` raises for an unsuccessful
- *     response
+ * @throws {@link !Error Error} While the feed is consumed, any error the source reports while producing requests, and
+ *     any rejection other than a {@link @grafctory/http!reject.Problem problem} raised by `middlewares` for an exchange
  *
  * @see {@link https://developer.mozilla.org/docs/Web/API/Window/fetch `fetch()`}
- * @see {@link @grafctory/http!monitor.monitor monitor()} for the synthetic responses answering failed exchanges
+ * @see {@link @grafctory/http!resolve.resolve resolve()} for the synthetic responses answering failed exchanges
  * @see {@link https://www.rfc-editor.org/rfc/rfc9209 RFC 9209 - The Proxy-Status HTTP Response Header Field}
  *
  * @group Factories
@@ -134,6 +141,7 @@ export function fetch(...middlewares: readonly Middleware[]): Task<string | URL 
 		const send = createFetch(
 			...middlewares,
 			monitor(logger),
+			resolve(),
 			headers({
 
 				"Accept": Accept,
@@ -145,9 +153,9 @@ export function fetch(...middlewares: readonly Middleware[]): Task<string | URL 
 
 		for await (const request of requests) {
 
-			yield* await send(request).then(response => [response], (error: unknown) => isRejection(error)
-				? []
-				: Promise.reject(error)
+			yield* await send(request).then(
+				response => [response],
+				error => isProblem(error) ? [] : Promise.reject(error)
 			);
 
 		}

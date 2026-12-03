@@ -10,6 +10,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.18.0](https://github.com/grafctory/data/compare/v0.17.0...HEAD)
 
+### Changed
+
+- **Breaking**: `@grafctory/data-url` `fetch()` settles failures on the `@grafctory/http` `resolve()` and `reject()`
+  middlewares. Failed exchanges reach middlewares as synthetic responses too, so `throttle()` retries transient
+  failures without further setup. State `reject()` from `@grafctory/http/reject` first among the middlewares to keep
+  successful responses only, in place of `success()`. The feed drops every request rejected with a problem. Any other
+  rejection fails the feed, so an error thrown by a faulty middleware stops the run wherever it is stated
+
 ## [0.17.0](https://github.com/grafctory/data/compare/v0.16.1...v0.17.0) - 2026-12-02
 
 ### Changed
