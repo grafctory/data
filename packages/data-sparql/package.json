@@ -52,7 +52,7 @@
     "@grafctory/flow": "^0.13.2",
     "@grafctory/tape": "^0.13.3",
     "@grafctory/trio": "^0.3.2",
-    "@grafctory/wire-sparql": "^0.13.3"
+    "@grafctory/wire-sparql": "^0.15.0"
   },
   "devDependencies": {
     "@grafctory/gear": "^0.6.2",
@@ -61,6 +61,6 @@
     "vitest": "^4.1.12"
   },
   "peerDependencies": {
-    "@grafctory/gear": "^0.6.0"
+    "@grafctory/gear": "^0.6.2"
   }
 }

@@ -415,7 +415,10 @@ describe("fetch", () => {
 
 		it("drops the requests rejected by the reject middleware", async () => {
 
-			const { exchanges, stub } = transport(({ url }) => url.endsWith("/gone") ? new Response(null, { status: 404 })
+			const {
+				exchanges,
+				stub
+			} = transport(({ url }) => url.endsWith("/gone") ? new Response(null, { status: 404 })
 				: url.endsWith("/down") ? Promise.reject(new Error("broken transport"))
 					: new Response("body")
 			);
@@ -539,7 +542,12 @@ describe("fetch", () => {
 			log({
 				reset: true,
 				sinks: { // capturing an entry has no functional equivalent
-					capture: record => { entries.push({ level: record.level, text: record.message.map(String).join("") }); }
+					capture: record => {
+						entries.push({
+							level: record.level,
+							text: record.message.map(String).join("")
+						});
+					}
 				},
 				loggers: [{ category: [], sinks: ["capture"], lowestLevel: "trace" }]
 			});

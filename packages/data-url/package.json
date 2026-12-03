@@ -49,7 +49,7 @@
   "dependencies": {
     "@grafctory/core": "^0.14.3",
     "@grafctory/flow": "^0.13.2",
-    "@grafctory/http": "^0.7.0",
+    "@grafctory/http": "^0.8.0",
     "@grafctory/tape": "^0.13.3"
   },
   "devDependencies": {
@@ -59,6 +59,6 @@
     "vitest": "^4.1.12"
   },
   "peerDependencies": {
-    "@grafctory/gear": "^0.6.0"
+    "@grafctory/gear": "^0.6.2"
   }
 }

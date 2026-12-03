@@ -12,6 +12,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Breaking**: Upgrade `@grafctory/http` to `^0.8.0`, `@grafctory/keep` to `^0.16.0` and `@grafctory/wire-sparql`
+  to `^0.15.0`; projects using them alongside these packages raise their own ranges as well, so that each is shared as
+  a single copy
 - **Breaking**: `@grafctory/data-url` `fetch()` settles failures on the `@grafctory/http` `resolve()` and `reject()`
   middlewares. Failed exchanges reach middlewares as synthetic responses too, so `throttle()` retries transient
   failures without further setup. State `reject()` from `@grafctory/http/reject` first among the middlewares to keep

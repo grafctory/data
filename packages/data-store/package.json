@@ -51,7 +51,7 @@
     "@grafctory/blue": "^0.16.0",
     "@grafctory/core": "^0.14.3",
     "@grafctory/flow": "^0.13.2",
-    "@grafctory/keep": "^0.15.0",
+    "@grafctory/keep": "^0.16.0",
     "@grafctory/qest": "^0.15.2",
     "@grafctory/tape": "^0.13.3"
   },
@@ -62,6 +62,6 @@
     "vitest": "^4.1.12"
   },
   "peerDependencies": {
-    "@grafctory/gear": "^0.6.0"
+    "@grafctory/gear": "^0.6.2"
   }
 }
