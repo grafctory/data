@@ -48,20 +48,20 @@
     "check": "npx vitest --typecheck run"
   },
   "dependencies": {
-    "@grafctory/blue": "^0.16.0",
-    "@grafctory/core": "^0.14.3",
-    "@grafctory/flow": "^0.13.2",
-    "@grafctory/keep": "^0.16.0",
-    "@grafctory/qest": "^0.15.2",
-    "@grafctory/tape": "^0.13.3"
+    "@grafctory/blue": "^0.17.0",
+    "@grafctory/core": "^0.15.0",
+    "@grafctory/flow": "^0.14.0",
+    "@grafctory/keep": "^0.17.0",
+    "@grafctory/qest": "^0.16.0",
+    "@grafctory/tape": "^0.14.0"
   },
   "devDependencies": {
-    "@grafctory/gear": "^0.6.2",
+    "@grafctory/gear": "^0.7.0",
     "@types/node": "^25.9.3",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   },
   "peerDependencies": {
-    "@grafctory/gear": "^0.6.2"
+    "@grafctory/gear": "^0.7.0"
   }
 }

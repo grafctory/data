@@ -10,6 +10,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.19.0](https://github.com/grafctory/data/compare/v0.18.0...HEAD)
 
+### Changed
+
+- **Breaking**: Upgrade `@grafctory/blue` to `^0.17.0`, `@grafctory/core` to `^0.15.0`, `@grafctory/flow` to `^0.14.0`,
+  `@grafctory/gear` to `^0.7.0`, `@grafctory/http` to `^0.9.0`, `@grafctory/keep` to `^0.17.0`, `@grafctory/qest` to
+  `^0.16.0`, `@grafctory/tape` to `^0.14.0`, `@grafctory/trio` to `^0.4.0` and `@grafctory/wire-sparql` to `^0.16.0`;
+  projects using Blue, Core, Flow, Gear, HTTP, Keep, QEST, Tape, Trio or Wire alongside the packages of this repository
+  raise their own dependencies to match, so that every package shares a single copy of each
+- **Breaking**: `@grafctory/data-store` `lookup()` applies the Keep 0.17 closed retrieval scope, as it states no scope
+  of its own. A model may then ask only for the values a resource holds singly and the links it holds. A slice
+  retrieving the items of a collection, or a model expanding nested resources, now fails the feed. Build the store
+  connector bound to `createStore()` with a default `scope` stating the `limit` and `depth` the job needs, or `Infinity`
+  to lift a bound altogether where the job trusts every model its own lookups state
+
 ## [0.18.0](https://github.com/grafctory/data/compare/v0.17.0...v0.18.0) - 2026-12-03
 
 ### Changed
