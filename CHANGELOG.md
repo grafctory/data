@@ -10,6 +10,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.20.0](https://github.com/grafctory/data/compare/v0.19.0...HEAD)
 
+### Changed
+
+- **Breaking**: Upgrade `@grafctory/blue` to `^0.18.0`, `@grafctory/core` to `^0.16.0`, `@grafctory/flow` to `^0.15.0`,
+  `@grafctory/gear` to `^0.8.0`, `@grafctory/http` to `^0.10.0`, `@grafctory/keep` to `^0.18.0`, `@grafctory/qest` to
+  `^0.17.0`, `@grafctory/tape` to `^0.15.0`, `@grafctory/trio` to `^0.5.0` and `@grafctory/wire-sparql` to `^0.17.0`;
+  projects using Blue, Core, Flow, Gear, HTTP, Keep, QEST, Tape, Trio or Wire alongside the packages of this repository
+  raise their own dependencies to match, so that every package shares a single copy of each
+
 ## [0.19.0](https://github.com/grafctory/data/compare/v0.18.0...v0.19.0) - 2026-12-04
 
 ### Changed
