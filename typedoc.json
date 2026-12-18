@@ -8,9 +8,10 @@
   "readme": "README.md",
   "hostedBaseUrl": "https://grafctory.github.io/data/",
   "useFirstParagraphOfCommentAsSummary": true,
-  "favicon": "https://www.metreeca.com/200.svg",
-  "sourceLinkExternal": true,
-  "markdownLinkExternal": true,
+  "highlightLanguages": [
+    "shell",
+    "typescript"
+  ],
   "externalSymbolLinkMappings": {
     "global": {
       "Error": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error",
@@ -19,9 +20,56 @@
       "URL": "https://developer.mozilla.org/en-US/docs/Web/API/URL"
     },
     "typescript": {
+      "Request": "https://developer.mozilla.org/en-US/docs/Web/API/Request",
+      "Response": "https://developer.mozilla.org/en-US/docs/Web/API/Response",
       "URL": "https://developer.mozilla.org/en-US/docs/Web/API/URL"
+    },
+    "@grafctory/blue": {
+      "*": "https://grafctory.github.io/blue/",
+      "Draft": "https://grafctory.github.io/blue/types/value.Draft.html",
+      "Frame": "https://grafctory.github.io/blue/types/value.Frame.html",
+      "Match": "https://grafctory.github.io/blue/types/value.Match.html",
+      "Model": "https://grafctory.github.io/blue/types/value.Model.html",
+      "ResourceShape": "https://grafctory.github.io/blue/types/resource.ResourceShape.html"
+    },
+    "@grafctory/core": {
+      "Awaitable": "https://grafctory.github.io/core/types/async.Awaitable.html",
+      "Awaitables": "https://grafctory.github.io/core/types/async.Awaitables.html",
+      "Lazy": "https://grafctory.github.io/core/types/index.Lazy.html",
+      "Optional": "https://grafctory.github.io/core/types/index.Optional.html",
+      "URLLike": "https://grafctory.github.io/core/types/index.URLLike.html"
+    },
+    "@grafctory/flow": {
+      "Feed": "https://grafctory.github.io/flow/interfaces/index.Feed.html",
+      "Sink": "https://grafctory.github.io/flow/interfaces/index.Sink.html",
+      "Task": "https://grafctory.github.io/flow/interfaces/index.Task.html"
+    },
+    "@grafctory/gear": {
+      "*": "https://grafctory.github.io/gear/"
+    },
+    "@grafctory/http": {
+      "*": "https://grafctory.github.io/http/",
+      "Middleware": "https://grafctory.github.io/http/types/index.Middleware.html"
+    },
+    "@grafctory/keep": {
+      "Store": "https://grafctory.github.io/keep/interfaces/_grafctory_keep.index.Store.html",
+      "StoreLookup": "https://grafctory.github.io/keep/types/_grafctory_keep.index.StoreLookup.html"
+    },
+    "@grafctory/qest": {
+      "Reference": "https://grafctory.github.io/qest/types/state.Reference.html",
+      "Template": "https://grafctory.github.io/qest/types/model.Template.html"
+    },
+    "@grafctory/trio": {
+      "Graph": "https://grafctory.github.io/trio/types/index.Graph.html"
+    },
+    "@grafctory/wire-sparql": {
+      "Repository": "https://grafctory.github.io/wire/interfaces/_grafctory_wire-sparql.index.Repository.html",
+      "Tuple": "https://grafctory.github.io/wire/types/_grafctory_wire-sparql.index.Tuple.html"
     }
   },
+  "favicon": "https://www.metreeca.com/200.svg",
+  "sourceLinkExternal": true,
+  "markdownLinkExternal": true,
   "navigationLinks": {
     "GitHub": "https://github.com/grafctory/data"
   },
@@ -31,13 +79,10 @@
   "headings": {
     "readme": false
   },
-  "highlightLanguages": [
-    "shell",
-    "typescript"
-  ],
   "packageOptions": {
     "tsconfig": "./tsconfig.build.json",
     "includeVersion": true,
+    "excludeExternals": true,
     "sortEntryPoints": false,
     "sort": [
       "source-order"

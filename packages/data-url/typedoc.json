@@ -1,13 +1,1 @@
-{
-  "externalSymbolLinkMappings": {
-    "@grafctory/core": {
-      "*": "https://grafctory.github.io/core/"
-    },
-    "@grafctory/gear": {
-      "*": "https://grafctory.github.io/gear/"
-    },
-    "@grafctory/http": {
-      "*": "https://grafctory.github.io/http/"
-    }
-  }
-}
+{}
