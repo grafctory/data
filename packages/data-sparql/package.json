@@ -56,7 +56,6 @@
     "@grafctory/wire-sparql": "^0.17.0"
   },
   "devDependencies": {
-    "@grafctory/gear": "^0.8.0",
     "@types/node": "^22.20.8",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
